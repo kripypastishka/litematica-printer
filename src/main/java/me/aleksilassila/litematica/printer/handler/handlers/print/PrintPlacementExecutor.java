@@ -19,6 +19,7 @@ import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
+import me.aleksilassila.litematica.printer.printer.action.IronTrapdoorDebugAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
@@ -121,7 +122,8 @@ public final class PrintPlacementExecutor {
 
         Item[] requiredItems = normalizeRequiredItems(action.getRequiredItems(context.requiredState.getBlock()));
         Predicate<ItemStack> requiredStackPredicate = action.getRequiredStackPredicate();
-        Vec3 hitModifier = this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
+        Vec3 hitModifier = action instanceof IronTrapdoorDebugAction ? null
+                : this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
         boolean warehouseEligible = VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
         if (warehouseEligible && VoidWarehousePlacementNetwork.isNegotiating()) {
             // Do not withdraw a legacy stack while the first capability reply is still on its way.
@@ -315,6 +317,12 @@ public final class PrintPlacementExecutor {
             this.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }
+        if (action instanceof IronTrapdoorDebugAction debug
+                && !this.actionBroker.setQueueValidity(() ->
+                        this.litematica.schematicWorld() == context.schematic && debug.canSend(context))) {
+            this.actionBroker.cancelQueue();
+            return PrintPlacementResult.cancelled(false);
+        }
         this.actionBroker.setExpectedStackPredicate(requiredStackPredicate);
         if (warehousePlace && !(hitModifier == null
                 ? this.actionBroker.setWarehousePlacement(blockPos, Block.getId(context.currentState))
@@ -485,12 +493,12 @@ public final class PrintPlacementExecutor {
         if (context.requiredState.getBlock() instanceof SignBlock) {
             this.actionBroker.confirmPrintSignEditSent(context.blockPos);
         }
+        if (action instanceof IronTrapdoorDebugAction debug) debug.recordSent(context);
         this.hudStats.trackExpectedBlockState(
                 HudStatsManager.Mode.PRINT,
                 context.blockPos,
-                taskAction == null
-                        ? context.requiredState
-                        : taskAction.expectedBlockState(context, action),
+                action instanceof IronTrapdoorDebugAction debug ? debug.expectedStep()
+                        : taskAction == null ? context.requiredState : taskAction.expectedBlockState(context, action),
                 taskAction
         );
         if (warehousePlace && taskAction instanceof WaterPrintTask.IcePlacement ice) {

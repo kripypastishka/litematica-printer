@@ -58,6 +58,7 @@ public class Guides {
         register(StairGuide::new, StairBlock.class);
 
         // 活板门
+        register(IronTrapdoorDebugGuide::new, TrapDoorBlock.class);
         register(TrapDoorGuide::new, TrapDoorBlock.class);
 
         // 门
@@ -223,6 +224,8 @@ public class Guides {
         register(CoralGuide::new);
 
         // ============================================================
+        register(LeavesGuide::new, LeavesBlock.class);
+
         // 默认指南（最低优先级，兜底所有未被上面接管的方块）
         // ============================================================
         register(DefaultGuide::new);

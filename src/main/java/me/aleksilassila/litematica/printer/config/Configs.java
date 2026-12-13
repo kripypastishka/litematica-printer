@@ -489,6 +489,11 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(true)
                 .build();
 
+        // Privileged vanilla debug-stick use, limited to iron trapdoors.
+        public static final ConfigBoolean PRINT_IRON_TRAPDOOR_DEBUG_STICK = bool("printIronTrapdoorDebugStick")
+                .defaultValue(false)
+                .build();
+
         // 铁轨形态修复
         public static final ConfigBoolean REPAIR_RAIL_SHAPE = bool("printRepairRailShape")
                 .defaultValue(false)
@@ -604,6 +609,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 PRINT_SORT_TARGETS,
                 PRINT_SORT_SIDES,
                 REPAIR_RAIL_SHAPE,
+                PRINT_IRON_TRAPDOOR_DEBUG_STICK,
                 PRINT_FORCED_SNEAK,
                 PRINT_RESERVE_ITEMS,
                 PRINT_RESERVE_ITEM_COUNT,
