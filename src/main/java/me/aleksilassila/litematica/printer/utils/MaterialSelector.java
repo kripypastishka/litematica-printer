@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.utils;
 
+import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import net.minecraft.client.Minecraft;
@@ -72,7 +73,9 @@ public final class MaterialSelector {
                 }
                 if (itemStack.getItem().equals(item)) {
                     if (requiresReserve(player, itemStack, reserveCount)) {
-                        if (surplus < 0) surplus = getConsumableSurplus(player, itemStack, null, reserveCount);
+                        if (surplus < 0 || Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue()) {
+                            surplus = getConsumableSurplus(player, itemStack, null, reserveCount);
+                        }
                         if (surplus <= 0) continue;
                     }
                     boolean needsInventoryConfirmation = !Inventory.isHotbarSlot(slot);
@@ -125,7 +128,9 @@ public final class MaterialSelector {
                 continue;
             }
             if (requiresReserve(player, stack, reserveCount)) {
-                if (surplus < 0) surplus = getConsumableSurplus(player, stack, usable, reserveCount);
+                if (surplus < 0 || Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue()) {
+                    surplus = getConsumableSurplus(player, stack, usable, reserveCount);
+                }
                 if (surplus <= 0) continue;
             }
             boolean needsInventoryConfirmation = !Inventory.isHotbarSlot(slot);
@@ -158,6 +163,11 @@ public final class MaterialSelector {
         }
         if (!requiresReserve(player, stack, reserveCount)) {
             return Integer.MAX_VALUE;
+        }
+        if (Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue()) {
+            if (!VoidWarehouseTriggerItem.isUsableAsMaterial(stack)
+                    || (requiredStackPredicate != null && !requiredStackPredicate.test(stack))) return 0;
+            return Math.max(0, stack.getCount() - reserveCount);
         }
         Predicate<ItemStack> base = requiredStackPredicate != null
                 ? requiredStackPredicate

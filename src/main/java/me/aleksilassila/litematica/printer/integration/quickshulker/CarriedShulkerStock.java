@@ -38,16 +38,17 @@ public final class CarriedShulkerStock {
     Item find(LocalPlayer player, Item[] candidates, int reserve, @Nullable OrderedStorageController storage) {
         var inventory = player.getInventory();
         int size = Math.min(inventory.getContainerSize(), boxes.length);
+        boolean perStack = reserve > 0 && Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
         for (Item candidate : candidates) {
             int available = 0;
             boolean boxed = false;
             for (int slot = 0; slot < size; slot++) {
                 if (slot >= 36 && slot != 40) continue;
                 ItemStack stack = inventory.getItem(slot);
-                if (reserve > 0 && slot < 36 && stack.is(candidate) && VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) {
+                if (!perStack && reserve > 0 && slot < 36 && stack.is(candidate) && VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) {
                     available += stack.getCount();
                 }
-                int count = countInBox(player, slot, stack, candidate, storage);
+                int count = countInBox(player, slot, stack, candidate, storage, perStack ? reserve : 0);
                 boxed |= count > 0;
                 available += count;
                 if (boxed && available > reserve) return candidate;
@@ -57,7 +58,7 @@ public final class CarriedShulkerStock {
     }
 
     private int countInBox(LocalPlayer player, int slot, ItemStack stack, Item candidate,
-                           @Nullable OrderedStorageController storage) {
+                           @Nullable OrderedStorageController storage, int stackMinimum) {
         var component = stack.get(DataComponents.CONTAINER);
         if (component == null || stack.getCount() != 1 || !(stack.getItem() instanceof BlockItem block)
                 || !(block.getBlock() instanceof ShulkerBoxBlock)) {
@@ -77,10 +78,21 @@ public final class CarriedShulkerStock {
             boxes[slot] = box;
         }
         int count = box.counts.getOrDefault(candidate, 0);
-        if (count == 0 || storage == null || !Configs.Placement.STORE_ORDERLY.getBooleanValue()) return count;
-        int menuSlot = player.inventoryMenu.findSlot(player.getInventory(), slot).orElse(-1);
+        if (count <= stackMinimum) return 0;
         // A return can release its reserved source slot while the box component stays the same.
-        int reserved = storage.reservedSourceSlots(menuSlot, stack, box.items);
+        int reserved = 0;
+        if (storage != null && Configs.Placement.STORE_ORDERLY.getBooleanValue()) {
+            int menuSlot = player.inventoryMenu.findSlot(player.getInventory(), slot).orElse(-1);
+            reserved = storage.reservedSourceSlots(menuSlot, stack, box.items);
+        }
+        if (stackMinimum > 0) {
+            for (int i = 0; i < box.items.size(); i++) {
+                ItemStack inner = box.items.get(i);
+                if ((reserved & (1 << i)) == 0 && inner.is(candidate) && inner.getCount() > stackMinimum
+                        && VoidWarehouseTriggerItem.isUsableAsMaterial(inner)) return inner.getCount();
+            }
+            return 0;
+        }
         while (reserved != 0) {
             ItemStack protectedStack = box.items.get(Integer.numberOfTrailingZeros(reserved));
             if (protectedStack.is(candidate) && VoidWarehouseTriggerItem.isUsableAsMaterial(protectedStack)) {

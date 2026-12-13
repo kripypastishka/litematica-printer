@@ -538,6 +538,9 @@ public final class QuickShulkerRequestController {
     }
 
     private boolean acceptsStoredStack(ItemStack stack) {
+        if (materialRequest != null && materialRequest.isReservedPrint()
+                && Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue()
+                && !stack.isDamageableItem() && stack.getCount() <= printReserveCount()) return false;
         if (this.materialRequest != null && this.materialRequest.requiredComponents() != null) return this.materialRequest.acceptsStack(stack);
         return !stack.isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(stack) && (!this.emptyShulkerOnly
                 || MaterialRequest.isEmptyShulker(stack));
