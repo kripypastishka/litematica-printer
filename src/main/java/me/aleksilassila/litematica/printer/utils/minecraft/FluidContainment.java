@@ -7,79 +7,199 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 
-import java.util.ArrayDeque;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 import java.util.function.Predicate;
 
-/**
- * Wait for the planned floor and walls of the downstream fluid footprint.
- * This is a conservative construction dependency check, not a fluid simulator.
- */
+/** Incremental downstream dependency check, shared by bucket actions only. */
 public final class FluidContainment {
-    static final int MAX_FLUID_CELLS = 4096;
+    static final int CELLS_PER_TICK = 256;
+    private static final int RETAINED_REGIONS = 4;
     private static final Direction[] FLOW_DIRECTIONS = {
             Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
     };
+    private static final Object UNREADABLE = new Object();
+    private final List<Region> regions = new ArrayList<>();
+    private Object levelIdentity, schematicIdentity;
+    private long tick = Long.MIN_VALUE;
+    private int remaining;
 
-    private FluidContainment() {}
-
-    public static boolean requiresCheck(BlockState goal) {
-        return BucketPlacement.bucketFor(goal) != null || BlockStateUtils.isWaterBlock(goal);
+    public void clear() {
+        regions.clear();
+        levelIdentity = schematicIdentity = null;
+        tick = Long.MIN_VALUE;
+        remaining = 0;
     }
 
-    public static boolean isReady(SchematicBlockContext context, Predicate<BlockPos> pending) {
-        return isReady(context.blockPos, context.requiredState,
-                context.schematic::getBlockState, context.level::getBlockState, pos -> {
-                    int x = pos.getX() >> 4;
-                    int z = pos.getZ() >> 4;
-                    if (!context.level.hasChunk(x, z)) return false;
-                    var chunk = context.schematic.getChunk(x, z);
-                    return chunk == null || chunk.getState().atLeast(ChunkSchematicState.FILLED);
-                }, pending);
+    /** Recheck affected observations without rediscovering unchanged topology. */
+    public void invalidate(BlockPos pos) {
+        for (Region region : regions) {
+            if (region.expected.containsKey(pos)) region.dirty.add(pos.immutable());
+        }
     }
 
-    public static boolean isReady(BlockPos origin, BlockState goal,
-                                  Function<BlockPos, BlockState> planned,
-                                  Function<BlockPos, BlockState> actual,
-                                  Predicate<BlockPos> readable,
-                                  Predicate<BlockPos> pending) {
-        if (!requiresCheck(goal) || goal.getFluidState().isEmpty()) return true;
+    public void invalidateChunk(int x, int z) {
+        long key = chunkKey(x, z);
+        regions.removeIf(region -> region.chunks.containsKey(key));
+    }
+
+    public boolean isReady(SchematicBlockContext context, Predicate<BlockPos> pending) {
+        if (context.client.level != context.level) return false;
+        if (levelIdentity != context.level || schematicIdentity != context.schematic) {
+            clear();
+            levelIdentity = context.level;
+            schematicIdentity = context.schematic;
+        }
+        LongFunction<Object> stamp = key -> {
+            int x = (int) (key >> 32), z = (int) key;
+            if (!context.level.hasChunk(x, z)) return UNREADABLE;
+            var chunk = context.schematic.getChunk(x, z);
+            if (chunk != null && !chunk.getState().atLeast(ChunkSchematicState.FILLED)) return UNREADABLE;
+            return chunk; // null denotes an empty schematic chunk
+        };
+        return check(context.level.getGameTime(), context.blockPos, context.requiredState,
+                context.schematic::getBlockState, context.level::getBlockState,
+                pos -> stamp.apply(chunkKey(pos)) != UNREADABLE, pending, stamp);
+    }
+
+    /** Test seam; notify position/chunk changes using the same invalidation methods. */
+    public boolean isReady(long now, BlockPos origin, BlockState goal,
+                           Function<BlockPos, BlockState> planned, Function<BlockPos, BlockState> actual,
+                           Predicate<BlockPos> readable, Predicate<BlockPos> pending) {
+        return check(now, origin, goal, planned, actual, readable, pending, key -> Boolean.TRUE);
+    }
+
+    private boolean check(long now, BlockPos origin, BlockState goal,
+                          Function<BlockPos, BlockState> planned, Function<BlockPos, BlockState> actual,
+                          Predicate<BlockPos> readable, Predicate<BlockPos> pending,
+                          LongFunction<Object> stamp) {
+        if (BucketPlacement.bucketFor(goal) == null || goal.getFluidState().isEmpty()) return true;
+        if (now < tick) clear();
+        if (tick != now) { tick = now; remaining = CELLS_PER_TICK; }
+        regions.removeIf(r -> r.retryAt <= now || !r.chunksCurrent(now, stamp));
+        if (!readable.test(origin) || !goal.equals(planned.apply(origin))) return false;
         Fluid fluid = goal.getFluidState().getType();
-        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
-        Set<BlockPos> seen = new HashSet<>();
-        queue.add(origin.immutable());
-        seen.add(origin.immutable());
-        while (!queue.isEmpty()) {
-            BlockPos pos = queue.removeFirst();
-            if (!readable.test(pos)) return false;
+        Region selected = null, discovering = null;
+        for (Region r : regions) {
+            if (!fluid.isSame(r.fluid)) continue;
+            if (r.reached.contains(origin)) { selected = r; break; }
+            if (r.retryAt == Long.MAX_VALUE && !r.frontier.isEmpty()) discovering = r;
+        }
+        if (selected == null && discovering != null) {
+            advance(discovering, planned, actual, readable, pending, stamp);
+            if (discovering.reached.contains(origin)) selected = discovering;
+            else if (!discovering.frontier.isEmpty()) return false;
+        }
+        if (selected == null) {
+            if (remaining <= 0) return false;
+            if (regions.size() >= RETAINED_REGIONS) {
+                int victim = 0;
+                for (int i = 0; i < regions.size(); i++) {
+                    if (regions.get(i).frontier.isEmpty()) { victim = i; break; }
+                }
+                regions.remove(victim);
+            }
+            selected = new Region(origin, fluid);
+            regions.add(selected);
+        }
+        regions.remove(selected);
+        regions.add(selected);
+        advance(selected, planned, actual, readable, pending, stamp);
+        return selected.ready();
+    }
+
+    private void advance(Region r, Function<BlockPos, BlockState> planned,
+                         Function<BlockPos, BlockState> actual, Predicate<BlockPos> readable,
+                         Predicate<BlockPos> pending, LongFunction<Object> stamp) {
+        if (r.retryAt != Long.MAX_VALUE) return;
+        while (remaining > 0 && !r.dirty.isEmpty()) {
+            remaining--;
+            BlockPos pos = take(r.dirty);
+            if (!observe(r, pos, planned, actual, readable, pending, stamp)) return;
+        }
+        while (remaining > 0 && !r.frontier.isEmpty()) {
+            remaining--;
+            BlockPos pos = r.frontier.removeFirst();
+            if (!observe(r, pos, planned, actual, readable, pending, stamp)) return;
             for (Direction side : FLOW_DIRECTIONS) {
                 BlockPos neighbor = pos.relative(side);
-                if (!readable.test(neighbor)) return false;
-                BlockState expected = planned.apply(neighbor);
-                BlockState current = actual.apply(neighbor);
-                var existingFluid = current.getFluidState();
-                if (!existingFluid.isEmpty() && !fluid.isSame(existingFluid.getType())) return false;
-
-                var plannedFluid = expected.getFluidState();
-                if (!plannedFluid.isEmpty() && fluid.isSame(plannedFluid.getType())) {
-                    // Follow intentional flow to its downstream walls and floor, not just
-                    // the immediate source neighbors. Other sources are part of the footprint.
-                    if (seen.add(neighbor)) {
-                        if (seen.size() > MAX_FLUID_CELLS) return false;
-                        queue.addLast(neighbor);
-                    }
-                } else if (!expected.isAir()) {
-                    // A planned boundary must already exist, with the right state, and
-                    // must not be a client-predicted placement still awaiting confirmation.
-                    if (!plannedFluid.isEmpty() || !expected.equals(current) || pending.test(neighbor)) {
-                        return false;
-                    }
+                if (!observe(r, neighbor, planned, actual, readable, pending, stamp)) return;
+                var fluid = r.expected.get(neighbor).getFluidState();
+                if (!fluid.isEmpty() && r.fluid.isSame(fluid.getType()) && r.reached.add(neighbor)) {
+                    r.frontier.addLast(neighbor);
                 }
             }
         }
-        // Planned air is not a wall: open waterfalls and other exposed designs are allowed.
+        if (r.lastBlockedPoll != tick && r.frontier.isEmpty() && r.dirty.isEmpty()) {
+            r.lastBlockedPoll = tick;
+            int checks = Math.min(remaining, r.blocked.size());
+            for (int i = 0; i < checks; i++) {
+                remaining--;
+                if (!observe(r, take(r.blocked), planned, actual, readable, pending, stamp)) return;
+            }
+        }
+    }
+
+    private boolean observe(Region r, BlockPos pos, Function<BlockPos, BlockState> planned,
+                            Function<BlockPos, BlockState> actual, Predicate<BlockPos> readable,
+                            Predicate<BlockPos> pending, LongFunction<Object> stamp) {
+        long key = chunkKey(pos);
+        if (!r.chunks.containsKey(key)) r.chunks.put(key, stamp.apply(key));
+        if (!readable.test(pos)) { r.fail(tick + 20L); return false; }
+        BlockState expected = planned.apply(pos);
+        BlockState previous = r.expected.putIfAbsent(pos.immutable(), expected);
+        if (previous != null && !previous.equals(expected)) { r.fail(tick + 1L); return false; }
+        BlockState current = actual.apply(pos);
+        var existingFluid = current.getFluidState();
+        var plannedFluid = expected.getFluidState();
+        boolean samePlanned = !plannedFluid.isEmpty() && r.fluid.isSame(plannedFluid.getType());
+        boolean acceptable = (existingFluid.isEmpty() || r.fluid.isSame(existingFluid.getType()))
+                && (samePlanned || expected.isAir()
+                    || plannedFluid.isEmpty() && expected.equals(current) && !pending.test(pos));
+        if (acceptable) r.blocked.remove(pos);
+        else r.blocked.add(pos.immutable());
         return true;
+    }
+
+    private static BlockPos take(Set<BlockPos> set) {
+        Iterator<BlockPos> it = set.iterator();
+        BlockPos pos = it.next();
+        it.remove();
+        return pos;
+    }
+
+    private static long chunkKey(BlockPos pos) { return chunkKey(pos.getX() >> 4, pos.getZ() >> 4); }
+    private static long chunkKey(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
+
+    private static final class Region {
+        final Fluid fluid;
+        final Set<BlockPos> reached = new HashSet<>();
+        final ArrayDeque<BlockPos> frontier = new ArrayDeque<>();
+        final Map<BlockPos, BlockState> expected = new HashMap<>();
+        final Map<Long, Object> chunks = new HashMap<>();
+        final Set<BlockPos> dirty = new LinkedHashSet<>(), blocked = new LinkedHashSet<>();
+        long retryAt = Long.MAX_VALUE, lastBlockedPoll = Long.MIN_VALUE, lastChunkCheck = Long.MIN_VALUE;
+
+        Region(BlockPos origin, Fluid fluid) {
+            this.fluid = fluid;
+            reached.add(origin.immutable());
+            frontier.add(origin.immutable());
+        }
+
+        boolean chunksCurrent(long now, LongFunction<Object> stamp) {
+            if (lastChunkCheck == now || retryAt != Long.MAX_VALUE) return true;
+            lastChunkCheck = now;
+            for (var entry : chunks.entrySet()) {
+                Object current = stamp.apply(entry.getKey());
+                if (current == UNREADABLE || current != entry.getValue()) return false;
+            }
+            return true;
+        }
+
+        void fail(long retryAt) { this.retryAt = retryAt; frontier.clear(); }
+        boolean ready() {
+            return retryAt == Long.MAX_VALUE && frontier.isEmpty() && dirty.isEmpty() && blocked.isEmpty();
+        }
     }
 }

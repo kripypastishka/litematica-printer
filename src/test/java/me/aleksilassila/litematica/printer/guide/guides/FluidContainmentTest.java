@@ -29,9 +29,58 @@ class FluidContainmentTest {
 
     private boolean ready(BlockState source, Predicate<BlockPos> readable, Predicate<BlockPos> pending) {
         planned.put(SOURCE, source);
-        return FluidContainment.isReady(SOURCE, source,
+        return new FluidContainment().isReady(0L, SOURCE, source,
                 pos -> planned.getOrDefault(pos, Blocks.AIR.defaultBlockState()),
                 pos -> actual.getOrDefault(pos, Blocks.AIR.defaultBlockState()), readable, pending);
+    }
+
+    private boolean ready(FluidContainment cache, long tick, BlockPos source, BlockState goal) {
+        return cache.isReady(tick, source, goal,
+                pos -> planned.getOrDefault(pos, Blocks.AIR.defaultBlockState()),
+                pos -> actual.getOrDefault(pos, Blocks.AIR.defaultBlockState()), pos -> true, pos -> false);
+    }
+
+    @Test
+    void largeFootprintCompletesAcrossTicksAndSharesItsResult() {
+        var water = Blocks.WATER.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        for (int x = 0; x < 8193; x++) {
+            BlockPos pos = SOURCE.offset(x, 0, 0);
+            planned.put(pos, water);
+            planned.put(pos.below(), stone);
+            actual.put(pos.below(), stone);
+        }
+        var cache = new FluidContainment();
+        assertFalse(ready(cache, 0, SOURCE, water));
+        for (int i = 0; i < 100; i++) assertFalse(ready(cache, 0, SOURCE, water));
+        long tick = 1;
+        while (tick < 100 && !ready(cache, tick, SOURCE, water)) tick++;
+        assertTrue(tick < 100, "No hard 4096-cell cap");
+        assertTrue(ready(cache, tick, SOURCE.offset(8192, 0, 0), water));
+        BlockPos remoteFloor = SOURCE.offset(8192, -1, 0);
+        actual.remove(remoteFloor);
+        cache.invalidate(remoteFloor);
+        assertFalse(ready(cache, tick + 1, SOURCE, water));
+        actual.put(remoteFloor, stone);
+        cache.invalidate(remoteFloor);
+        assertTrue(ready(cache, tick + 2, SOURCE, water));
+        cache.invalidateChunk(remoteFloor.getX() >> 4, remoteFloor.getZ() >> 4);
+        assertFalse(ready(cache, tick + 3, SOURCE, water));
+    }
+
+    @Test
+    void fluidUpdatesReuseTopologyButOppositeFluidRevokesReady() {
+        var water = Blocks.WATER.defaultBlockState();
+        planned.put(SOURCE, water);
+        planned.put(SOURCE.east(), water);
+        var cache = new FluidContainment();
+        assertTrue(ready(cache, 0, SOURCE, water));
+        actual.put(SOURCE.east(), water);
+        cache.invalidate(SOURCE.east());
+        assertTrue(ready(cache, 1, SOURCE, water));
+        actual.put(SOURCE.east(), Blocks.LAVA.defaultBlockState());
+        cache.invalidate(SOURCE.east());
+        assertFalse(ready(cache, 2, SOURCE, water));
     }
 
     @Test

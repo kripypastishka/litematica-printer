@@ -63,6 +63,7 @@ public final class PrintPlacementExecutor {
     private final LitematicaAdapter litematica;
     private final FallingPlacementTracker fallingPlacements;
     private final MaterialRequestCoordinator materialRequests;
+    private final FluidContainment fluidContainment;
     private final CarriedShulkerStock carriedBoxes = new CarriedShulkerStock();
     private final Set<List<Item>> unavailableThisPass = new HashSet<>();
     private final Consumer<Item[]> onMissingItems = this::requestMissingItems;
@@ -82,6 +83,16 @@ public final class PrintPlacementExecutor {
             FallingPlacementTracker fallingPlacements,
             MaterialRequestCoordinator materialRequests
     ) {
+        this(actionBroker, cooldownUtils, inventorySwitchGuard, hudStats, missingMaterials, litematica,
+                fallingPlacements, materialRequests, new FluidContainment());
+    }
+
+    public PrintPlacementExecutor(ActionPort actionBroker, CooldownUtils cooldownUtils,
+            InventorySwitchGuard inventorySwitchGuard, HudStatsManager hudStats,
+            MissingMaterialTracker missingMaterials, LitematicaAdapter litematica,
+            FallingPlacementTracker fallingPlacements, MaterialRequestCoordinator materialRequests,
+            FluidContainment fluidContainment) {
+        this.fluidContainment = fluidContainment;
         this.actionBroker = actionBroker;
         this.cooldownUtils = cooldownUtils;
         this.inventorySwitchGuard = inventorySwitchGuard;
@@ -98,6 +109,11 @@ public final class PrintPlacementExecutor {
 
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction) {
         BlockPos blockPos = context.blockPos;
+        if (action instanceof BucketPlacementAction
+                && !this.fluidContainment.isReady(context, this.hudStats::isPrintPlacementPending)) {
+            this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
+            return PrintPlacementResult.worldBlocked();
+        }
         if (Configs.Placement.FALLING_CHECK.getBooleanValue() && context.requiredState.getBlock() instanceof FallingBlock) {
             BlockPos downPos = blockPos.below();
             if (FallingBlock.isFree(context.level.getBlockState(downPos))) {
@@ -312,7 +328,6 @@ public final class PrintPlacementExecutor {
         if (taskAction instanceof WaterPrintTask.IcePlacement ice
                 && !this.actionBroker.setQueueValidity(() ->
                         this.litematica.schematicWorld() == context.schematic && ice.canSend(context)
-                        && FluidContainment.isReady(context, this.hudStats::isPrintPlacementPending)
                         && collisionFree.getAsBoolean()
                         && (!checkIceSupportReach || context.client.player.isWithinBlockInteractionRange(
                                 blockPos.relative(side), 1.0)))) {
@@ -324,7 +339,7 @@ public final class PrintPlacementExecutor {
                         this.litematica.schematicWorld() == context.schematic
                         && context.client.level == context.level
                         && context.schematic.getBlockState(blockPos).equals(context.requiredState)
-                        && FluidContainment.isReady(context, this.hudStats::isPrintPlacementPending))) {
+                        && this.fluidContainment.isReady(context, this.hudStats::isPrintPlacementPending))) {
             this.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }
@@ -506,6 +521,7 @@ public final class PrintPlacementExecutor {
                         : taskAction.expectedBlockState(context, action),
                 taskAction
         );
+        this.fluidContainment.invalidate(context.blockPos);
         if (warehousePlace && taskAction instanceof WaterPrintTask.IcePlacement ice) {
             ice.awaitWarehouseResult(VoidWarehousePlacementNetwork.onIceRequestRejected(context.blockPos, nonce -> {
                 this.hudStats.discardPrintPlacement(context.blockPos, ice);

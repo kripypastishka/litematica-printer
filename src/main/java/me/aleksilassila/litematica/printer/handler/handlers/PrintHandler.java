@@ -2,7 +2,6 @@ package me.aleksilassila.litematica.printer.handler.handlers;
 
 import fi.dy.masa.litematica.world.WorldSchematic;
 import fi.dy.masa.litematica.world.ChunkSchematicState;
-import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
@@ -117,7 +116,7 @@ public class PrintHandler extends FeatureModuleBase {
                 this.missingMaterials,
                 this.litematica,
                 this.fallingPlacements,
-                runtime.materialRequests());
+                runtime.materialRequests(), this.scanEngine.fluidContainment());
     }
 
     public SchematicBlockContext getContext() {
@@ -387,6 +386,7 @@ public class PrintHandler extends FeatureModuleBase {
         this.printTasks.resetWorkflows();
         this.fallingPlacements.clear();
         this.placementExecutor.clearMaterialHistory();
+        this.scanEngine.fluidContainment().clear();
         this.targets.clear();
         this.observedActionConfigHash = Integer.MIN_VALUE;
     }
@@ -544,20 +544,6 @@ public class PrintHandler extends FeatureModuleBase {
             return false;
         }
         if (this.shouldSkipRequiredState(ctx.requiredState)) {
-            return false;
-        }
-        // The ice workflow and the bucket guide share the same construction dependency.
-        // Defer this cell rather than blocking the rest of the print iteration.
-        if (FluidContainment.requiresCheck(ctx.requiredState)
-                && !ctx.requiredState.equals(ctx.currentState)
-                && !FluidContainment.isReady(ctx, this.hudStats::isPrintPlacementPending)) {
-            // Release vanilla's single mining slot if containment changed mid-break.
-            // Otherwise activeWaterMiningPos keeps fencing unrelated construction work,
-            // including the very boundary blocks needed to resume the water workflow.
-            if (blockPos.equals(miningPos) && this.gameMode != null) {
-                this.gameMode.stopDestroyBlock();
-            }
-            this.targets.deferUntil(blockPos, this.level.getGameTime() + 10L);
             return false;
         }
         PrintTaskBuildResult taskResult = this.printTasks.buildAction(ctx);

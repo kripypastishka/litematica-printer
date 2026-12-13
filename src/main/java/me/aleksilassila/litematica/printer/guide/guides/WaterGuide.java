@@ -10,6 +10,7 @@ import me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
@@ -37,7 +38,7 @@ public class WaterGuide extends Guide {
             }
             return Result.SKIP;
         }
-        if (BucketPlacement.needsBucket(requiredState, currentState)) {
+        if (canUseBucket()) {
             return buildBucketAction();
         }
         if (isWaterloggedTarget()) {
@@ -48,11 +49,17 @@ public class WaterGuide extends Guide {
 
     @Override
     protected Result onBuildActionCorrect(BlockMatchResult state) {
-        if (!shouldSkipWaterloggedTarget() && BucketPlacement.needsBucket(requiredState, currentState)) {
+        if (!shouldSkipWaterloggedTarget() && canUseBucket()) {
             // BlockMatchResult intentionally ignores WATERLOGGED for many blocks.
             return buildBucketAction();
         }
         return isWaterloggedTarget() ? Result.PASS : Result.SKIP;
+    }
+
+    private boolean canUseBucket() {
+        return BucketPlacement.needsBucket(requiredState, currentState)
+                && !(Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue()
+                    && BucketPlacement.bucketFor(requiredState) == Items.WATER_BUCKET);
     }
 
     private Result buildBucketAction() {

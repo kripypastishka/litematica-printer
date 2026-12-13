@@ -22,6 +22,9 @@ public final class ScanCache {
     private final ScanBudget budget = new ScanBudget();
     private final SectionSnapshotStore snapshots = new SectionSnapshotStore();
     private final LocalSchematicTracker schematicSource = new LocalSchematicTracker();
+    private final me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment fluidContainment = new me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment();
+
+    public me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment fluidContainment() { return fluidContainment; }
 
     private Object levelIdentity;
     private Object schematicIdentity;
@@ -52,6 +55,7 @@ public final class ScanCache {
     public RuntimeTiming timing() { return this.timing; }
 
     public void clear() {
+        this.fluidContainment.clear();
         this.sessions.close();
         this.sessions.clearMetrics();
         this.schematicSource.clear();
@@ -108,6 +112,7 @@ public final class ScanCache {
         }
         if (!this.runtimeEpoch.equals(epoch) || this.levelIdentity != level || this.schematicIdentity != schematic
                 || tickTime < this.tickTime) {
+            this.fluidContainment.clear();
             this.sessions.close();
             this.sessions.clearMetrics();
             this.schematicSource.clear();
@@ -136,6 +141,7 @@ public final class ScanCache {
             return;
         }
         this.snapshotRevision++;
+        this.fluidContainment.invalidate(pos);
         this.snapshots.invalidateWorld(pos);
         this.dirtyRegions.markDirty(pos);
         this.sessions.invalidate(pos);
@@ -146,6 +152,7 @@ public final class ScanCache {
             return;
         }
         this.snapshotRevision++;
+        this.fluidContainment.invalidateChunk(chunkX, chunkZ);
         this.snapshots.invalidateChunk(chunkX, chunkZ, minY, maxY);
         this.dirtyRegions.markChunkDirty(chunkX, chunkZ, minY, maxY);
         this.sessions.invalidateChunk(chunkX, chunkZ);
@@ -312,6 +319,7 @@ public final class ScanCache {
                 this.schematicSource.observe(schematic, sourceBoxes, (chunkX, chunkZ) -> {
                     this.snapshotRevision++;
                     this.printSourceRevision++;
+                    this.fluidContainment.invalidateChunk(chunkX, chunkZ);
                     this.snapshots.invalidatePrintChunk(chunkX, chunkZ, -2048, 2047);
                     this.sessions.invalidatePrintChunk(chunkX, chunkZ);
                 });
