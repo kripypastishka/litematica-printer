@@ -29,6 +29,13 @@ public final class BucketPlacement {
         return null;
     }
 
+    /** Legacy ice mode owns water and waterlogging; lava remains independent. */
+    public static boolean enabledFor(BlockState goal, boolean iceMode, boolean skipWaterlogged) {
+        Item bucket = bucketFor(goal);
+        return bucket != null && !(iceMode && bucket == Items.WATER_BUCKET)
+                && !(skipWaterlogged && isWaterlogged(goal));
+    }
+
     private static boolean isWaterlogged(BlockState state) {
         return state.hasProperty(BlockStateProperties.WATERLOGGED)
                 && state.getValue(BlockStateProperties.WATERLOGGED);

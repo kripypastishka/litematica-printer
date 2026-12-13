@@ -20,6 +20,7 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.BucketPlacementAction;
 import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
+import me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
@@ -110,7 +111,7 @@ public final class PrintPlacementExecutor {
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction) {
         BlockPos blockPos = context.blockPos;
         if (action instanceof BucketPlacementAction
-                && !this.fluidContainment.isReady(context, this.hudStats::isPrintPlacementPending)) {
+                && !this.bucketReady(context)) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
             return PrintPlacementResult.worldBlocked();
         }
@@ -339,7 +340,7 @@ public final class PrintPlacementExecutor {
                         this.litematica.schematicWorld() == context.schematic
                         && context.client.level == context.level
                         && context.schematic.getBlockState(blockPos).equals(context.requiredState)
-                        && this.fluidContainment.isReady(context, this.hudStats::isPrintPlacementPending))) {
+                        && this.bucketReady(context))) {
             this.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }
@@ -468,6 +469,13 @@ public final class PrintPlacementExecutor {
             }
         }
         return false;
+    }
+
+    private boolean bucketReady(SchematicBlockContext context) {
+        return BucketPlacement.enabledFor(context.requiredState,
+                Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue(),
+                Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue())
+                && this.fluidContainment.isReady(context, this.hudStats::isPrintPlacementPending);
     }
 
     public void beginIteration() {

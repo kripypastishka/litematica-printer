@@ -16,6 +16,7 @@ import java.util.function.Predicate;
 public final class FluidContainment {
     static final int CELLS_PER_TICK = 256;
     private static final int RETAINED_REGIONS = 4;
+    private static final int BLOCKED_POLLS_PER_REGION = 32;
     private static final Direction[] FLOW_DIRECTIONS = {
             Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
     };
@@ -121,10 +122,11 @@ public final class FluidContainment {
         while (remaining > 0 && !r.frontier.isEmpty()) {
             remaining--;
             BlockPos pos = r.frontier.removeFirst();
-            if (!observe(r, pos, planned, actual, readable, pending, stamp)) return;
+            if (!r.expected.containsKey(pos) && !observe(r, pos, planned, actual, readable, pending, stamp)) return;
             for (Direction side : FLOW_DIRECTIONS) {
                 BlockPos neighbor = pos.relative(side);
-                if (!observe(r, neighbor, planned, actual, readable, pending, stamp)) return;
+                if (!r.expected.containsKey(neighbor)
+                        && !observe(r, neighbor, planned, actual, readable, pending, stamp)) return;
                 var fluid = r.expected.get(neighbor).getFluidState();
                 if (!fluid.isEmpty() && r.fluid.isSame(fluid.getType()) && r.reached.add(neighbor)) {
                     r.frontier.addLast(neighbor);
@@ -133,7 +135,7 @@ public final class FluidContainment {
         }
         if (r.lastBlockedPoll != tick && r.frontier.isEmpty() && r.dirty.isEmpty()) {
             r.lastBlockedPoll = tick;
-            int checks = Math.min(remaining, r.blocked.size());
+            int checks = Math.min(Math.min(remaining, BLOCKED_POLLS_PER_REGION), r.blocked.size());
             for (int i = 0; i < checks; i++) {
                 remaining--;
                 if (!observe(r, take(r.blocked), planned, actual, readable, pending, stamp)) return;

@@ -9,6 +9,8 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -40,12 +42,13 @@ class FluidContainmentTest {
                 pos -> actual.getOrDefault(pos, Blocks.AIR.defaultBlockState()), pos -> true, pos -> false);
     }
 
-    @Test
-    void largeFootprintCompletesAcrossTicksAndSharesItsResult() {
+    @ParameterizedTest
+    @ValueSource(ints = {4096, 4097, 8193})
+    void largeFootprintCompletesAcrossTicksAndSharesItsResult(int size) {
         var water = Blocks.WATER.defaultBlockState();
         var stone = Blocks.STONE.defaultBlockState();
-        for (int x = 0; x < 8193; x++) {
-            BlockPos pos = SOURCE.offset(x, 0, 0);
+        for (int i = 0; i < size; i++) {
+            BlockPos pos = SOURCE.offset(i % 96, 0, i / 96);
             planned.put(pos, water);
             planned.put(pos.below(), stone);
             actual.put(pos.below(), stone);
@@ -56,8 +59,9 @@ class FluidContainmentTest {
         long tick = 1;
         while (tick < 100 && !ready(cache, tick, SOURCE, water)) tick++;
         assertTrue(tick < 100, "No hard 4096-cell cap");
-        assertTrue(ready(cache, tick, SOURCE.offset(8192, 0, 0), water));
-        BlockPos remoteFloor = SOURCE.offset(8192, -1, 0);
+        BlockPos remote = SOURCE.offset((size - 1) % 96, 0, (size - 1) / 96);
+        assertTrue(ready(cache, tick, remote, water));
+        BlockPos remoteFloor = remote.below();
         actual.remove(remoteFloor);
         cache.invalidate(remoteFloor);
         assertFalse(ready(cache, tick + 1, SOURCE, water));
@@ -81,6 +85,25 @@ class FluidContainmentTest {
         actual.put(SOURCE.east(), Blocks.LAVA.defaultBlockState());
         cache.invalidate(SOURCE.east());
         assertFalse(ready(cache, 2, SOURCE, water));
+    }
+
+    @Test
+    void sameTickBoundaryInvalidationRevokesCachedReady() {
+        var water = Blocks.WATER.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        planned.put(SOURCE, water);
+        planned.put(SOURCE.below(), stone);
+        actual.put(SOURCE.below(), stone);
+        var cache = new FluidContainment();
+        assertTrue(ready(cache, 0, SOURCE, water));
+        cache.invalidate(SOURCE.offset(100, 0, 100));
+        assertTrue(ready(cache, 0, SOURCE, water));
+        actual.remove(SOURCE.below());
+        cache.invalidate(SOURCE.below());
+        assertFalse(ready(cache, 0, SOURCE, water));
+        actual.put(SOURCE.below(), stone);
+        cache.invalidate(SOURCE.below());
+        assertTrue(ready(cache, 0, SOURCE, water));
     }
 
     @Test
