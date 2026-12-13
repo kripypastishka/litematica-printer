@@ -225,16 +225,12 @@ public class ActionManager {
         if (reserveAllowance <= 0) {
             return this.finish(click, SendResult.RESERVE_LIMIT);
         }
-        Direction direction;
-        if (look == null) {
-            direction = click.side;
-        } else {
-            direction = DirectionUtils.getHorizontalDirection(look.yaw);
-        }
         Vec3 targetCenter = Vec3.atCenterOf(click.target);
         Vec3 sideOffset = Vec3.atLowerCornerOf(DirectionUtils.getVector(click.side)).scale(0.5);
-        Vec3 rotatedHitModifier = click.physicalHitModifier.yRot((direction.toYRot() + 90) % 360).scale(0.5);
-        Vec3 physicalHitVec = targetCenter.add(sideOffset).add(rotatedHitModifier);
+        // Guides specify offsets in world axes, relative to the clicked face center.
+        // Do not rotate them with player yaw: that changes the intended door hinge
+        // and the former yRot call also supplied degrees to a radians API.
+        Vec3 physicalHitVec = targetCenter.add(sideOffset).add(click.physicalHitModifier.scale(0.5));
         Vec3 hitVec = click.useProtocol ? click.hitModifier : physicalHitVec;
         if (click.warehouseTarget == null) QuickShulkerBridge.onMainHandUse(player);
         boolean wasSneak = player.isShiftKeyDown();

@@ -50,6 +50,7 @@ public class DoorGuide extends Guide {
 
         // Use the floor as the click target so the lateral hit offset is preserved.
         // Vanilla chooses RIGHT on a tie when the hit is toward clockwise(facing).
+        // Supply a world-axis offset; dispatch scales it by 0.5 without rotating it.
         Direction hitSide = doorHinge == DoorHingeSide.RIGHT
                 ? facing.getClockWise() : facing.getCounterClockWise();
         Vec3 hingeVec = new Vec3(hitSide.getStepX() * 0.25, 0, hitSide.getStepZ() * 0.25);
