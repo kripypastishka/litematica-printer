@@ -153,6 +153,12 @@ public class ActionManager {
         return true;
     }
 
+    public boolean setBucketPlacement(BlockState goal) {
+        if (this.queuedClick == null || this.queuedClick.repeatCount != 1) return false;
+        this.queuedClick.bucketGoal = goal;
+        return true;
+    }
+
     public boolean setExpectedStackPredicate(@Nullable Predicate<ItemStack> expectedStackPredicate) {
         if (this.queuedClick == null) {
             return false;
@@ -282,9 +288,13 @@ public class ActionManager {
                         player, click.target, click.side, click.expectedItems);
                 boolean interactionAccepted;
                 boolean interactionDispatched;
-                if (click.waterSurfacePlacement) {
-                    if (!me.aleksilassila.litematica.printer.utils.minecraft.WaterSurfacePlacement.canPlace(
-                            player, Reference.MINECRAFT.level, click.target, this.look)) break;
+                if (click.waterSurfacePlacement || click.bucketGoal != null) {
+                    boolean valid = click.bucketGoal != null
+                            ? me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement.canPour(
+                                    player, Reference.MINECRAFT.level, click.target, click.bucketGoal, this.look)
+                            : me.aleksilassila.litematica.printer.utils.minecraft.WaterSurfacePlacement.canPlace(
+                                    player, Reference.MINECRAFT.level, click.target, this.look);
+                    if (!valid) break;
                     try (var send = NetworkUtils.trackUseItem(player.connection.getConnection(), InteractionHand.MAIN_HAND)) {
                         interactionAccepted = gameModeExtension.litematica_printer$useItem(InteractionHand.MAIN_HAND, this.look)
                                 != net.minecraft.world.InteractionResult.FAIL;

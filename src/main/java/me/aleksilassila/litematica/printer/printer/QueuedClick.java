@@ -22,6 +22,7 @@ final class QueuedClick {
     final boolean useShift;
     boolean useProtocol;
     boolean waterSurfacePlacement;
+    @Nullable BlockState bucketGoal;
     final int repeatCount;
     final PlacementPolicy policy;
     @Nullable

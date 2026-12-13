@@ -18,6 +18,7 @@ import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
+import me.aleksilassila.litematica.printer.printer.action.BucketPlacementAction;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
@@ -121,7 +122,8 @@ public final class PrintPlacementExecutor {
 
         Item[] requiredItems = normalizeRequiredItems(action.getRequiredItems(context.requiredState.getBlock()));
         Predicate<ItemStack> requiredStackPredicate = action.getRequiredStackPredicate();
-        Vec3 hitModifier = this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
+        Vec3 hitModifier = action instanceof BucketPlacementAction ? null
+                : this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
         boolean warehouseEligible = VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
         if (warehouseEligible && VoidWarehousePlacementNetwork.isNegotiating()) {
             // Do not withdraw a legacy stack while the first capability reply is still on its way.
@@ -312,6 +314,14 @@ public final class PrintPlacementExecutor {
                         && collisionFree.getAsBoolean()
                         && (!checkIceSupportReach || context.client.player.isWithinBlockInteractionRange(
                                 blockPos.relative(side), 1.0)))) {
+            this.actionBroker.cancelQueue();
+            return PrintPlacementResult.cancelled(false);
+        }
+        if (action instanceof BucketPlacementAction
+                && !this.actionBroker.setQueueValidity(() ->
+                        this.litematica.schematicWorld() == context.schematic
+                        && context.client.level == context.level
+                        && context.schematic.getBlockState(blockPos).equals(context.requiredState))) {
             this.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }

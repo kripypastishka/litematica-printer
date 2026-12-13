@@ -52,6 +52,8 @@ public interface ActionPort {
 
     default boolean setWaterSurfacePlacement() { return false; }
 
+    default boolean setBucketPlacement(BlockState goal) { return false; }
+
     boolean setQueueCompletionListener(@Nullable Consumer<SendResult> completionListener);
 
     /** Rechecks feature-owned work immediately before a deferred interaction is sent. */
