@@ -9,6 +9,7 @@ import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -17,13 +18,29 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Function;
 
 /** Leaves have server-derived distance and a separate persistence flag. */
 public final class LeavesGuide extends Guide {
+    private static final int MAX_REPAIRS = 4096;
+    private static final Map<ClientLevel, LinkedHashMap<BlockPos, BlockState>> repaired = new WeakHashMap<>();
+
     public LeavesGuide(SchematicBlockContext context) { super(context); }
+
+    private boolean notRepaired() {
+        var world = repaired.get(level);
+        return world == null || !requiredState.equals(world.get(blockPos));
+    }
+
+    private void markRepair() {
+        var world = repaired.computeIfAbsent(level, ignored -> new LinkedHashMap<>());
+        world.remove(blockPos);
+        world.put(blockPos.immutable(), requiredState);
+        if (world.size() > MAX_REPAIRS) world.remove(world.keySet().iterator().next());
+    }
 
     static int neighborDistance(Function<Direction, BlockState> neighbor) {
         int distance = 7;
@@ -97,7 +114,7 @@ public final class LeavesGuide extends Guide {
         if (!persistenceMismatch(requiredState, currentState)) return Result.SKIP;
         // Respect the existing opt-in destructive repair setting. Do not remove wet leaves
         // or attempt a natural state that cannot survive or cannot be recreated in this mode.
-        if (!creative() || !Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue()
+        if (!creative() || !notRepaired() || !Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue()
                 || !currentState.getFluidState().isEmpty() || !requiredState.getFluidState().isEmpty()
                 || !requiredState.getValue(LeavesBlock.PERSISTENT) && !readyForNatural()
                 || !InteractionUtils.canBreakBlock(blockPos) || !InteractionUtils.breakRestriction(currentState)) {
@@ -105,12 +122,13 @@ public final class LeavesGuide extends Guide {
         }
         // Validate the same goal and live leaf state again if the existing break queue is delayed.
         InteractionUtils.getRuntime().add(blockPos, () -> ConfigUtils.isEnable() && ConfigUtils.isPrintMode()
-                && creative() && client.level == level
+                && creative() && notRepaired() && client.level == level
+                && ConfigUtils.canInteracted(blockPos)
                 && Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue()
                 && schematic.getBlockState(blockPos).equals(requiredState)
                 && level.getBlockState(blockPos).equals(currentState)
                 && (requiredState.getValue(LeavesBlock.PERSISTENT) || readyForNatural())
-                && InteractionUtils.canBreakBlock(blockPos) && InteractionUtils.breakRestriction(currentState), () -> {});
+                && InteractionUtils.canBreakBlock(blockPos) && InteractionUtils.breakRestriction(currentState), this::markRepair);
         return Result.SKIP;
     }
 }
