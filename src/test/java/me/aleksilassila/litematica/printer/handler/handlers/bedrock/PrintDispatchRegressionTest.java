@@ -135,6 +135,7 @@ class PrintDispatchRegressionTest {
         }
     }
 
+    //#if MC == 260100 || MC == 260300
     @ParameterizedTest
     @EnumSource(value = Direction.class, names = {"NORTH", "EAST", "SOUTH", "WEST"})
     void doorHingeSurvivesActualClickDispatchForBothSides(Direction facing) throws Exception {
@@ -243,6 +244,8 @@ class PrintDispatchRegressionTest {
         assertEquals(hinge, placed.getValue(BlockStateProperties.DOOR_HINGE));
         return placed;
     }
+
+    //#endif
 
     private static Packet<?> usePacket(InteractionHand hand, BlockHitResult hit, int sequence) {
         return new ServerboundUseItemOnPacket(hand, hit, sequence);
