@@ -32,6 +32,7 @@ public class SeaPickleGuide extends Guide {
         if (currentState.getBlock() instanceof SeaPickleBlock) {
             int currentPickles = getProperty(currentState, SeaPickleBlock.PICKLES).orElse(1);
             int requiredPickles = getProperty(requiredState, SeaPickleBlock.PICKLES).orElse(1);
+            if (currentPickles > requiredPickles) return Result.PASS;
             if (currentPickles < requiredPickles) {
                 return Result.success(new ClickAction().setItem(Items.SEA_PICKLE));
             }

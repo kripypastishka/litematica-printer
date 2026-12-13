@@ -6,6 +6,7 @@ import me.aleksilassila.litematica.printer.guide.Result;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import net.minecraft.core.Direction;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.properties.BedPart;
 
@@ -23,6 +24,12 @@ public class BedGuide extends Guide {
         BedPart bedPart = getProperty(requiredState, BedBlock.PART).orElseThrow();
         // 只放置床尾，床头自动生成
         if (bedPart == BedPart.HEAD) {
+            return Result.SKIP;
+        }
+        BlockPos head = blockPos.relative(facing);
+        if (!level.hasChunk(head.getX() >> 4, head.getZ() >> 4)
+                || !GuidePlacementRules.bedHeadReady(requiredState,
+                        schematic.getBlockState(head), level.getBlockState(head))) {
             return Result.SKIP;
         }
         return Result.success(new Action().setLookDirection(facing));

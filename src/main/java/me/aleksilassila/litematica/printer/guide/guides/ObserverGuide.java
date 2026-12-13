@@ -52,6 +52,11 @@ public class ObserverGuide extends Guide {
         BlockMatchResult inputState = BlockMatchResult.compare(input, inputPropertiesToIgnore.toArray(new Property<?>[0]));
         BlockMatchResult outputState = BlockMatchResult.compare(output);
 
+        // Both the input/output-correct path and the partial-output path must
+        // wait for support below falling inputs, otherwise they may pulse later.
+        if (inputState == BlockMatchResult.CORRECT && !fallingInputSupported(input)) {
+            return Result.SKIP;
+        }
         // 输入端与输出端均正确
         if (inputState == BlockMatchResult.CORRECT && outputState == BlockMatchResult.CORRECT) {
             if (!isObserverInputChainReady(input)) {
@@ -62,15 +67,6 @@ public class ObserverGuide extends Guide {
 
         // 输入端正确但输出端有问题
         if (inputState == BlockMatchResult.CORRECT) {
-            // 检查输入端后面的落地方块链
-            SchematicBlockContext temp = input;
-            while (temp.requiredState.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
-                SchematicBlockContext offset = temp.offset(Direction.DOWN);
-                if (BlockMatchResult.compare(offset) != BlockMatchResult.CORRECT) {
-                    return Result.SKIP;
-                }
-                temp = offset;
-            }
             if (!isObserverInputChainReady(input)) {
                 return Result.SKIP;
             }
@@ -108,6 +104,17 @@ public class ObserverGuide extends Guide {
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
         return Result.SKIP;
+    }
+
+    private static boolean fallingInputSupported(SchematicBlockContext input) {
+        SchematicBlockContext temp = input;
+        while (temp.requiredState.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+            SchematicBlockContext below = temp.offset(Direction.DOWN);
+            if (BlockMatchResult.compare(below) != BlockMatchResult.CORRECT
+                    || below.currentState.isAir()) return false;
+            temp = below;
+        }
+        return true;
     }
 
     private static Action placementAction(Direction facing) {

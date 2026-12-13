@@ -30,15 +30,14 @@ public class FenceGateGuide extends Guide {
         Direction facing = getProperty(requiredState, FenceGateBlock.FACING).orElseThrow();
 
         Direction currentFacing = getProperty(currentState, BlockStateProperties.HORIZONTAL_FACING).orElse(null);
-        boolean openMismatch = getProperty(requiredState, BlockStateProperties.OPEN)
-                .map(open -> !open.equals(getProperty(currentState, BlockStateProperties.OPEN).orElse(null)))
-                .orElse(false);
-
-        if (facing.getOpposite() == currentFacing || openMismatch) {
+        if (currentState.getValue(BlockStateProperties.POWERED)) return Result.SKIP;
+        if (GuidePlacementRules.gateCanAdjust(facing, currentFacing,
+                requiredState.getValue(BlockStateProperties.OPEN),
+                currentState.getValue(BlockStateProperties.OPEN))) {
             return Result.success(new ClickAction()
                     .setSides(facing.getOpposite())
-                    .setLookDirection(facing));
+                    .setLookDirection(facing).setNeedWaitModifyLook());
         }
-        return Result.SKIP;
+        return currentFacing != facing ? Result.PASS : Result.SKIP;
     }
 }

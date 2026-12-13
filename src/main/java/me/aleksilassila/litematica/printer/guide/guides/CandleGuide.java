@@ -24,6 +24,8 @@ public class CandleGuide extends Guide {
         boolean requiredLit = getProperty(requiredState, CandleBlock.LIT).orElseThrow();
         boolean currentLit = getProperty(currentState, CandleBlock.LIT).orElseThrow();
 
+        // Excess candles cannot be removed individually by use; honor opt-in state repair.
+        if (currentCandles > requiredCandles) return Result.PASS;
         // 添加蜡烛
         if (currentCandles < requiredCandles) {
             return Result.success(new ClickAction().setItem(requiredBlock.asItem()));

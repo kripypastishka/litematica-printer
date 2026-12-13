@@ -27,14 +27,19 @@ public class TrapDoorGuide extends Guide {
         Half half = getProperty(requiredState, TrapDoorBlock.HALF).orElse(Half.BOTTOM);
         if (facing == null) return Result.SKIP;
 
-        Direction side = half == Half.TOP ? Direction.UP : Direction.DOWN;
         return Result.success(new Action()
-                .setSides(side)
-                .setLookDirection(facing.getOpposite()));
+                .setSides(GuidePlacementRules.trapdoorSides(facing, half))
+                .setLookDirection(facing.getOpposite())
+                .setRequiresSupport());
     }
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
+        if (requiredState.getValue(TrapDoorBlock.FACING) != currentState.getValue(TrapDoorBlock.FACING)
+                || requiredState.getValue(TrapDoorBlock.HALF) != currentState.getValue(TrapDoorBlock.HALF)) {
+            // Let the existing opt-in wrong-state repair handle geometry, not an OPEN click.
+            return Result.PASS;
+        }
         // 铁活板门无法手动交互
         if (requiredState.is(Blocks.IRON_TRAPDOOR)) {
             return Result.SKIP;
