@@ -2,6 +2,7 @@ package me.aleksilassila.litematica.printer.handler.handlers;
 
 import fi.dy.masa.litematica.world.WorldSchematic;
 import fi.dy.masa.litematica.world.ChunkSchematicState;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
@@ -543,6 +544,14 @@ public class PrintHandler extends FeatureModuleBase {
             return false;
         }
         if (this.shouldSkipRequiredState(ctx.requiredState)) {
+            return false;
+        }
+        // The ice workflow and the bucket guide share the same construction dependency.
+        // Defer this cell rather than blocking the rest of the print iteration.
+        if (FluidContainment.requiresCheck(ctx.requiredState)
+                && !ctx.requiredState.equals(ctx.currentState)
+                && !FluidContainment.isReady(ctx, this.hudStats::isPrintPlacementPending)) {
+            this.targets.deferUntil(blockPos, this.level.getGameTime() + 10L);
             return false;
         }
         PrintTaskBuildResult taskResult = this.printTasks.buildAction(ctx);

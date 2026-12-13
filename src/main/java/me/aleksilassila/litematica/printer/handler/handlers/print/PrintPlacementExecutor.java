@@ -19,6 +19,7 @@ import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.BucketPlacementAction;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
@@ -311,6 +312,7 @@ public final class PrintPlacementExecutor {
         if (taskAction instanceof WaterPrintTask.IcePlacement ice
                 && !this.actionBroker.setQueueValidity(() ->
                         this.litematica.schematicWorld() == context.schematic && ice.canSend(context)
+                        && FluidContainment.isReady(context, this.hudStats::isPrintPlacementPending)
                         && collisionFree.getAsBoolean()
                         && (!checkIceSupportReach || context.client.player.isWithinBlockInteractionRange(
                                 blockPos.relative(side), 1.0)))) {
@@ -321,7 +323,8 @@ public final class PrintPlacementExecutor {
                 && !this.actionBroker.setQueueValidity(() ->
                         this.litematica.schematicWorld() == context.schematic
                         && context.client.level == context.level
-                        && context.schematic.getBlockState(blockPos).equals(context.requiredState))) {
+                        && context.schematic.getBlockState(blockPos).equals(context.requiredState)
+                        && FluidContainment.isReady(context, this.hudStats::isPrintPlacementPending))) {
             this.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }
