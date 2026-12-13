@@ -551,6 +551,12 @@ public class PrintHandler extends FeatureModuleBase {
         if (FluidContainment.requiresCheck(ctx.requiredState)
                 && !ctx.requiredState.equals(ctx.currentState)
                 && !FluidContainment.isReady(ctx, this.hudStats::isPrintPlacementPending)) {
+            // Release vanilla's single mining slot if containment changed mid-break.
+            // Otherwise activeWaterMiningPos keeps fencing unrelated construction work,
+            // including the very boundary blocks needed to resume the water workflow.
+            if (blockPos.equals(miningPos) && this.gameMode != null) {
+                this.gameMode.stopDestroyBlock();
+            }
             this.targets.deferUntil(blockPos, this.level.getGameTime() + 10L);
             return false;
         }
