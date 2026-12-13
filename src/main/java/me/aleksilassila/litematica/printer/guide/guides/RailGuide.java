@@ -110,7 +110,7 @@ public class RailGuide extends Guide {
             return Result.SKIP;
         }
 
-        PendingRepair pending = new PendingRepair();
+        PendingRepair pending = new PendingRepair(level.getGameTime());
         pendingRepairs.put(key, pending);
         if (!InteractionUtils.getRuntime().add(key.pos(), () -> stillNeedsRepair(key, pending), () -> {
             if (pendingRepairs.get(key) != pending) return;
@@ -185,7 +185,8 @@ public class RailGuide extends Guide {
         if (pending == null) {
             return false;
         }
-        if (pending.startedAt != null && level.getGameTime() - pending.startedAt < PENDING_REPAIR_TICKS) {
+        long since = pending.startedAt == null ? pending.queuedAt : pending.startedAt;
+        if (level.getGameTime() - since < PENDING_REPAIR_TICKS) {
             return true;
         }
         pendingRepairs.remove(key);
@@ -224,8 +225,8 @@ public class RailGuide extends Guide {
     }
 
     private boolean connectionReady(BlockPos pos) {
-        BlockState schematicState = schematic.getBlockState(pos);
-        return !BaseRailBlock.isRail(schematicState) || BaseRailBlock.isRail(level.getBlockState(pos));
+        if (!level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return false;
+        return GuidePlacementRules.railConnectionReady(schematic.getBlockState(pos), level.getBlockState(pos));
     }
 
     private record RailRepairKey(ResourceKey<Level> dimension, BlockPos pos, RailShape requiredShape) {
@@ -235,7 +236,12 @@ public class RailGuide extends Guide {
     }
 
     private static final class PendingRepair {
+        private final long queuedAt;
         private Long startedAt;
+
+        private PendingRepair(long queuedAt) {
+            this.queuedAt = queuedAt;
+        }
     }
 
     private static final class StableRepair {

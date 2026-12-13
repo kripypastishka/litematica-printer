@@ -111,7 +111,9 @@ public class ObserverGuide extends Guide {
         while (temp.requiredState.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
             SchematicBlockContext below = temp.offset(Direction.DOWN);
             if (BlockMatchResult.compare(below) != BlockMatchResult.CORRECT
-                    || below.currentState.isAir()) return false;
+                    || below.currentState.isAir()
+                    || below.currentState.canBeReplaced()
+                    || !below.currentState.getFluidState().isEmpty()) return false;
             temp = below;
         }
         return true;
@@ -140,6 +142,6 @@ public class ObserverGuide extends Guide {
             }
             temp = offset;
         }
-        return true;
+        return fallingInputSupported(temp);
     }
 }

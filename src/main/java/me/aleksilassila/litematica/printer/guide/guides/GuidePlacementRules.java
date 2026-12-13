@@ -2,6 +2,7 @@ package me.aleksilassila.litematica.printer.guide.guides;
 
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -38,7 +39,9 @@ final class GuidePlacementRules {
     static boolean bedHeadReady(BlockState foot, BlockState plannedHead, BlockState actualHead) {
         return foot.getBlock() instanceof BedBlock
                 && foot.getValue(BedBlock.PART) == BedPart.FOOT
-                && plannedHead.equals(foot.setValue(BedBlock.PART, BedPart.HEAD))
+                && plannedHead.getBlock() == foot.getBlock()
+                && plannedHead.getValue(BedBlock.PART) == BedPart.HEAD
+                && plannedHead.getValue(BedBlock.FACING) == foot.getValue(BedBlock.FACING)
                 && actualHead.canBeReplaced() && actualHead.getFluidState().isEmpty();
     }
 
@@ -58,6 +61,10 @@ final class GuidePlacementRules {
     static boolean wireCanToggle(BlockState goal, BlockState actual) {
         return isWireShape(goal, RedstoneSide.NONE) && isWireShape(actual, RedstoneSide.SIDE)
                 || isWireShape(goal, RedstoneSide.SIDE) && isWireShape(actual, RedstoneSide.NONE);
+    }
+
+    static boolean railConnectionReady(BlockState planned, BlockState actual) {
+        return !BaseRailBlock.isRail(planned) || planned.getBlock() == actual.getBlock();
     }
 
     private static boolean isWireShape(BlockState state, RedstoneSide side) {
